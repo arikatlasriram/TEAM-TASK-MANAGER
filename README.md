@@ -1,5 +1,6 @@
 <<<<<<< HEAD
 <<<<<<< HEAD
+<<<<<<< HEAD
 # 🚀 Team Task Manager
 
 A full-stack collaborative Task Management Web Application — a simplified Trello/Asana built with React, Node.js, Express, and MongoDB.
@@ -208,3 +209,6 @@ MIT
 =======
 # Team-Task-Manager
 >>>>>>> f520d57a953c1ee2a2e28a5b6a8d3c0d2ad6e9fb
+=======
+# team-task-manager
+>>>>>>> 740bd1d6fcae086a9fbc932543f3537722618ee1
