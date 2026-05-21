@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const authMiddleware = require('../middleware/auth');
-const OpenAI = require('openai');
+const { GoogleGenAI } = require('@google/genai');
 
 router.post('/chat', authMiddleware, async (req, res) => {
   try {
@@ -11,32 +11,26 @@ router.post('/chat', authMiddleware, async (req, res) => {
       return res.status(400).json({ reply: 'Message is required.' });
     }
 
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY;
     
     if (!apiKey) {
       // Fallback if no API key is provided
       return res.json({ 
-        reply: "Hello! I am ChatGPT. 🤖\n\nIt looks like my creator hasn't added an `OPENAI_API_KEY` to the `.env` file yet, so I'm running in offline mode. I can still tell you that TaskFlow is an amazing app!" 
+        reply: "Hello! I am Gemini AI. 🤖\n\nIt looks like my creator hasn't added a `GEMINI_API_KEY` to the `.env` file yet! Please add it to use the chat." 
       });
     }
 
-    const openai = new OpenAI({ apiKey: apiKey });
+    const ai = new GoogleGenAI({ apiKey });
     
-    const completion = await openai.chat.completions.create({
-      model: "gpt-3.5-turbo",
-      messages: [
-        { 
-          role: "system", 
-          content: `You are ChatGPT, integrated into a project management application called TaskFlow. You help users manage their projects and tasks. Be professional but friendly. The user asking is named ${req.user.name}.` 
-        },
-        { 
-          role: "user", 
-          content: message 
-        }
-      ]
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: message,
+      config: {
+        systemInstruction: `You are Gemini AI, integrated into a project management application called TaskFlow. You help users manage their projects and tasks. Be professional but friendly. The user asking is named ${req.user.name}.`
+      }
     });
 
-    res.json({ reply: completion.choices[0].message.content });
+    res.json({ reply: response.text });
 
   } catch (error) {
     console.error('AI Chat Error:', error);

@@ -6,7 +6,7 @@ import ReactMarkdown from 'react-markdown';
 export default function AIChatbox() {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([
-    { id: 1, text: "Hello! I'm ChatGPT. How can I help you today?", isBot: true }
+    { id: 1, text: "Hello! I'm Gemini AI. How can I help you today?", isBot: true }
   ]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -61,8 +61,8 @@ export default function AIChatbox() {
                 <Sparkles className="w-4 h-4 text-white" />
               </div>
               <div>
-                <h3 className="font-bold text-white text-sm">ChatGPT</h3>
-                <p className="text-white/70 text-xs">Powered by OpenAI</p>
+                <h3 className="font-bold text-white text-sm">Gemini AI</h3>
+                <p className="text-white/70 text-xs">Powered by Google</p>
               </div>
             </div>
             <button 

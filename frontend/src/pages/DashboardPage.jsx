@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../services/api';
 import { useAuth } from '../hooks/useAuth';
-import { format } from 'date-fns';
+import { format, formatDistanceToNow } from 'date-fns';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie, Legend
 } from 'recharts';
@@ -34,10 +34,18 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [recentNotifications, setRecentNotifications] = useState([]);
 
   useEffect(() => {
-    api.get('/dashboard')
-      .then((res) => setStats(res.data))
+    // Fetch stats and notifications simultaneously
+    Promise.all([
+      api.get('/dashboard'),
+      api.get('/notifications')
+    ])
+      .then(([statsRes, notifRes]) => {
+        setStats(statsRes.data);
+        setRecentNotifications(notifRes.data.slice(0, 5)); // Get top 5 notifications
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
@@ -251,21 +259,53 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Quick Links */}
-      <div className="mt-6 glass-card p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div>
-          <h3 className="font-semibold text-white">
-            {user?.role === 'admin' ? 'Ready to create a project?' : 'Ready to work?'}
-          </h3>
-          <p className="text-sm text-slate-400">
-            {user?.role === 'admin'
-              ? 'Create a project and assign tasks to your team'
-              : 'Go to Projects to see and update your assigned tasks'}
-          </p>
+      {/* Notifications & Quick Links */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
+        <div className="lg:col-span-2 glass-card p-6 flex flex-col justify-center">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div>
+              <h3 className="font-semibold text-white">
+                {user?.role === 'admin' ? 'Ready to create a project?' : 'Ready to work?'}
+              </h3>
+              <p className="text-sm text-slate-400">
+                {user?.role === 'admin'
+                  ? 'Create a project and assign tasks to your team'
+                  : 'Go to Projects to see and update your assigned tasks'}
+              </p>
+            </div>
+            <Link to="/projects" className="btn-primary flex items-center gap-2 whitespace-nowrap">
+              {user?.role === 'admin' ? 'Manage Projects' : 'My Projects'} <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
         </div>
-        <Link to="/projects" className="btn-primary flex items-center gap-2 whitespace-nowrap">
-          {user?.role === 'admin' ? 'Manage Projects' : 'My Projects'} <ArrowRight className="w-4 h-4" />
-        </Link>
+
+        {/* Recent Notifications */}
+        <div className="glass-card p-6">
+          <h2 className="text-base font-semibold text-slate-200 mb-4 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-brand-400" />
+            Recent Updates
+          </h2>
+          {loading ? (
+            <div className="space-y-3">
+              {[1, 2].map((i) => <div key={i} className="h-10 bg-surface-700 rounded-xl animate-pulse" />)}
+            </div>
+          ) : recentNotifications.length === 0 ? (
+            <p className="text-slate-500 text-sm text-center py-4">No new notifications</p>
+          ) : (
+            <div className="space-y-3">
+              {recentNotifications.map(n => (
+                <div key={n._id} className={`p-3 rounded-xl border transition-colors ${!n.read ? 'bg-brand-500/10 border-brand-500/20' : 'bg-surface-800/50 border-slate-700/30'}`}>
+                  <p className={`text-xs ${!n.read ? 'text-slate-200 font-medium' : 'text-slate-400'}`}>
+                    {n.message}
+                  </p>
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    {formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
