@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 
 # 🚀 Team Task Manager
 
