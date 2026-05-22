@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 
 # 🚀 Team Task Manager
 
@@ -210,3 +211,6 @@ MIT
 =======
 # team-task-manager
 >>>>>>> 740bd1d6fcae086a9fbc932543f3537722618ee1
+=======
+# team-task-manager
+>>>>>>> 1e8bc27238a278e206286c3ef3983d7abd2723fc
