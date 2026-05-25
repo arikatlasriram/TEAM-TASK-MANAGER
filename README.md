@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # 🚀 Team Task Manager
 
 A full-stack collaborative Task Management Web Application — a simplified Trello/Asana built with React, Node.js, Express, and MongoDB.
@@ -159,3 +160,6 @@ VITE_API_URL=https://your-backend-url/api
 ## 📜 License
 
 MIT
+=======
+# Team-Task-Manager
+>>>>>>> 7e356635e0b1fdc52a01bc1c342e27d9667c21f3
