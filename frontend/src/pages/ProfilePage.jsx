@@ -1,19 +1,19 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import api from '../services/api';
+import { db, auth } from '../firebase';
+import { doc, updateDoc } from 'firebase/firestore';
+import { updatePassword, updateEmail } from 'firebase/auth';
 import toast from 'react-hot-toast';
 import { User, Mail, Lock, Save, Loader2 } from 'lucide-react';
 
 export default function ProfilePage() {
-  const { user, login } = useAuth(); // We can reuse useAuth's set state if needed, or just refresh
+  const { user, updateUser } = useAuth();
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (user) {
-      setForm({ name: user.name || '', email: user.email || '', password: '' });
-    }
-  }, [user]);
+    // Component handles form default values directly via state init or rendering
+  }, []);
 
   const handleChange = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
 
@@ -21,14 +21,24 @@ export default function ProfilePage() {
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await api.put('/auth/profile', form);
-      // Update local storage user data
-      localStorage.setItem('user', JSON.stringify(res.data));
-      // Reload page to refresh context, or we could update context directly if exposed
-      window.location.reload();
+      if (form.password && auth.currentUser) {
+        await updatePassword(auth.currentUser, form.password);
+      }
+      if (form.email !== user.email && auth.currentUser) {
+        await updateEmail(auth.currentUser, form.email);
+      }
+      
+      const userRef = doc(db, 'users', user.uid);
+      await updateDoc(userRef, {
+        name: form.name,
+        email: form.email
+      });
+
+      updateUser({ name: form.name, email: form.email });
+      setForm(f => ({ ...f, password: '' }));
       toast.success('Profile updated successfully!');
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to update profile');
+      toast.error(err.message || 'Failed to update profile');
     } finally {
       setLoading(false);
     }
@@ -45,7 +55,6 @@ export default function ProfilePage() {
 
       <div className="glass-card p-6">
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Name Field */}
           <div>
             <label className="block text-sm font-medium text-slate-300 mb-2">Full Name</label>
             <div className="relative">
@@ -62,7 +71,6 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          {/* Email Field */}
           <div>
             <label className="block text-sm font-medium text-slate-300 mb-2">Email Address</label>
             <div className="relative">
@@ -79,7 +87,6 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          {/* Password Field */}
           <div>
             <label className="block text-sm font-medium text-slate-300 mb-2">
               New Password <span className="text-slate-500 text-xs font-normal">(Leave blank to keep current)</span>

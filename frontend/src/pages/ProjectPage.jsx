@@ -1,14 +1,15 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import api from '../services/api';
 import toast from 'react-hot-toast';
+import { db } from '../firebase';
+import { collection, doc, getDoc, getDocs, addDoc, updateDoc, deleteDoc, query, where, serverTimestamp } from 'firebase/firestore';
 import { format, isPast } from 'date-fns';
 import {
   Plus, Loader2, X, Users, UserMinus, UserPlus, Trash2,
   Calendar, Flag, ChevronLeft, AlertCircle, Check, Edit2
 } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
 
-// ─── Priority & Status helpers ───────────────────────────────────────────────
 const PRIORITIES = ['Low', 'Medium', 'High'];
 const STATUSES = ['Todo', 'InProgress', 'Done'];
 const STATUS_LABELS = { Todo: 'To Do', InProgress: 'In Progress', Done: 'Done' };
@@ -24,14 +25,12 @@ const COLUMN_HEADER_COLORS = {
   Done: 'text-emerald-300 bg-emerald-500/10',
 };
 
-// ─── Task Card ────────────────────────────────────────────────────────────────
 function TaskCard({ task, userRole, onEdit, onDelete, onStatusChange }) {
   const isOverdue = task.dueDate && task.status !== 'Done' && isPast(new Date(task.dueDate));
 
   return (
     <div className="glass-card p-4 group hover:border-brand-500/30 transition-all duration-200 cursor-pointer"
       onClick={() => onEdit(task)}>
-      {/* Priority + overdue */}
       <div className="flex items-center justify-between mb-2.5">
         <span className={`badge ${PRIORITY_COLORS[task.priority]}`}>
           <Flag className="w-2.5 h-2.5 mr-1" />{task.priority}
@@ -43,17 +42,14 @@ function TaskCard({ task, userRole, onEdit, onDelete, onStatusChange }) {
         )}
       </div>
 
-      {/* Title */}
       <h4 className="text-sm font-semibold text-slate-200 group-hover:text-brand-300 transition-colors mb-1.5 line-clamp-2">
         {task.title}
       </h4>
 
-      {/* Description */}
       {task.description && (
         <p className="text-xs text-slate-500 line-clamp-2 mb-3">{task.description}</p>
       )}
 
-      {/* Due date */}
       {task.dueDate && (
         <div className={`flex items-center gap-1.5 text-xs mb-3 ${isOverdue ? 'text-red-400' : 'text-slate-500'}`}>
           <Calendar className="w-3 h-3" />
@@ -61,23 +57,20 @@ function TaskCard({ task, userRole, onEdit, onDelete, onStatusChange }) {
         </div>
       )}
 
-      {/* Footer */}
       <div className="flex items-center justify-between gap-2 border-t border-slate-700/40 pt-2.5">
-        {/* Assignee */}
         <div className="flex items-center gap-1.5">
           {task.assignedTo ? (
             <>
               <div className="w-5 h-5 bg-gradient-to-br from-brand-500 to-purple-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white">
-                {task.assignedTo.name?.[0]?.toUpperCase()}
+                {task.assignedToName?.[0]?.toUpperCase() || 'U'}
               </div>
-              <span className="text-xs text-slate-400 truncate max-w-[80px]">{task.assignedTo.name?.split(' ')[0]}</span>
+              <span className="text-xs text-slate-400 truncate max-w-[80px]">{task.assignedToName?.split(' ')[0] || 'User'}</span>
             </>
           ) : (
             <span className="text-xs text-slate-600">Unassigned</span>
           )}
         </div>
 
-        {/* Actions */}
         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity" onClick={(e) => e.stopPropagation()}>
           {userRole === 'Admin' && (
             <>
@@ -97,7 +90,6 @@ function TaskCard({ task, userRole, onEdit, onDelete, onStatusChange }) {
               </button>
             </>
           )}
-          {/* Quick status advance */}
           {task.status !== 'Done' && (
             <button
               onClick={(e) => { e.stopPropagation(); onStatusChange(task._id, task.status === 'Todo' ? 'InProgress' : 'Done'); }}
@@ -113,7 +105,6 @@ function TaskCard({ task, userRole, onEdit, onDelete, onStatusChange }) {
   );
 }
 
-// ─── Task Modal ────────────────────────────────────────────────────────────────
 function TaskModal({ task, project, userRole, members, onClose, onSave }) {
   const isNew = !task;
   const [form, setForm] = useState({
@@ -122,7 +113,7 @@ function TaskModal({ task, project, userRole, members, onClose, onSave }) {
     dueDate: task?.dueDate ? format(new Date(task.dueDate), 'yyyy-MM-dd') : '',
     priority: task?.priority || 'Medium',
     status: task?.status || 'Todo',
-    assignedTo: task?.assignedTo?._id || task?.assignedTo || '',
+    assignedTo: task?.assignedTo || '',
   });
   const [loading, setLoading] = useState(false);
 
@@ -130,24 +121,36 @@ function TaskModal({ task, project, userRole, members, onClose, onSave }) {
     e.preventDefault();
     setLoading(true);
     try {
+      let assignedToName = '';
+      if (form.assignedTo) {
+        const member = members.find(m => m.user === form.assignedTo);
+        if (member) assignedToName = member.userName;
+      }
+      
       const payload = {
         ...form,
         dueDate: form.dueDate || null,
         assignedTo: form.assignedTo || null,
+        assignedToName,
         projectId: project._id,
+        updatedAt: serverTimestamp()
       };
-      let res;
+      
+      let savedTask;
       if (isNew) {
-        res = await api.post('/tasks', payload);
+        payload.createdAt = serverTimestamp();
+        const docRef = await addDoc(collection(db, 'tasks'), payload);
+        savedTask = { _id: docRef.id, ...payload, createdAt: new Date().toISOString() };
         toast.success('Task created!');
       } else {
-        res = await api.put(`/tasks/${task._id}`, payload);
+        await updateDoc(doc(db, 'tasks', task._id), payload);
+        savedTask = { ...task, ...payload };
         toast.success('Task updated!');
       }
-      onSave(res.data, isNew);
+      onSave(savedTask, isNew);
       onClose();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to save task');
+      toast.error(err.message || 'Failed to save task');
     } finally {
       setLoading(false);
     }
@@ -216,8 +219,8 @@ function TaskModal({ task, project, userRole, members, onClose, onSave }) {
                 >
                   <option value="">Unassigned</option>
                   {members.map((m) => (
-                    <option key={m.user._id} value={m.user._id}>
-                      {m.user.name} ({m.role})
+                    <option key={m.user} value={m.user}>
+                      {m.userName} ({m.role})
                     </option>
                   ))}
                 </select>
@@ -259,7 +262,6 @@ function TaskModal({ task, project, userRole, members, onClose, onSave }) {
   );
 }
 
-// ─── Member Management Modal ────────────────────────────────────────────────
 function MembersModal({ project, onClose, onUpdate }) {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
@@ -268,12 +270,27 @@ function MembersModal({ project, onClose, onUpdate }) {
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await api.post(`/projects/${project._id}/members`, { email, role: 'Member' });
-      onUpdate(res.data);
+      const usersRef = collection(db, 'users');
+      const q = query(usersRef, where('email', '==', email));
+      const querySnapshot = await getDocs(q);
+      
+      if (querySnapshot.empty) {
+        toast.error('User not found with this email');
+        setLoading(false);
+        return;
+      }
+      
+      const userDoc = querySnapshot.docs[0];
+      const newMember = { user: userDoc.id, userName: userDoc.data().name, userEmail: userDoc.data().email, role: 'Member' };
+      
+      const updatedMembers = [...(project.members || []), newMember];
+      await updateDoc(doc(db, 'projects', project._id), { members: updatedMembers });
+      
+      onUpdate({ ...project, members: updatedMembers });
       toast.success('Member added!');
       setEmail('');
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to add member');
+      toast.error(err.message || 'Failed to add member');
     } finally {
       setLoading(false);
     }
@@ -281,11 +298,12 @@ function MembersModal({ project, onClose, onUpdate }) {
 
   const handleRemove = async (userId) => {
     try {
-      const res = await api.delete(`/projects/${project._id}/members/${userId}`);
-      onUpdate(res.data);
+      const updatedMembers = project.members.filter(m => m.user !== userId);
+      await updateDoc(doc(db, 'projects', project._id), { members: updatedMembers });
+      onUpdate({ ...project, members: updatedMembers });
       toast.success('Member removed');
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to remove member');
+      toast.error(err.message || 'Failed to remove member');
     }
   };
 
@@ -312,19 +330,19 @@ function MembersModal({ project, onClose, onUpdate }) {
         </form>
 
         <div className="space-y-2 max-h-72 overflow-y-auto">
-          {project.members.map((m) => (
-            <div key={m.user._id} className="flex items-center gap-3 p-3 bg-surface-800/50 rounded-xl border border-slate-700/40">
+          {project.members?.map((m) => (
+            <div key={m.user} className="flex items-center gap-3 p-3 bg-surface-800/50 rounded-xl border border-slate-700/40">
               <div className="w-8 h-8 bg-gradient-to-br from-brand-500 to-purple-500 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0">
-                {m.user.name?.[0]?.toUpperCase()}
+                {m.userName?.[0]?.toUpperCase() || 'U'}
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-slate-200 truncate">{m.user.name}</p>
-                <p className="text-xs text-slate-500 truncate">{m.user.email}</p>
+                <p className="text-sm font-medium text-slate-200 truncate">{m.userName || 'User'}</p>
+                <p className="text-xs text-slate-500 truncate">{m.userEmail || ''}</p>
               </div>
               <span className={`badge badge-${m.role.toLowerCase()} shrink-0`}>{m.role}</span>
               {m.role !== 'Admin' && (
                 <button
-                  onClick={() => handleRemove(m.user._id)}
+                  onClick={() => handleRemove(m.user)}
                   className="btn-ghost p-1.5 text-red-400/60 hover:text-red-400"
                   title="Remove member"
                 >
@@ -339,10 +357,10 @@ function MembersModal({ project, onClose, onUpdate }) {
   );
 }
 
-// ─── Main Project Page ─────────────────────────────────────────────────────
 export default function ProjectPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [project, setProject] = useState(null);
   const [tasks, setTasks] = useState([]);
   const [userRole, setUserRole] = useState('Member');
@@ -352,24 +370,38 @@ export default function ProjectPage() {
   const [showMembers, setShowMembers] = useState(false);
 
   const fetchData = useCallback(async () => {
+    if (!user) return;
     try {
-      const [projRes, tasksRes] = await Promise.all([
-        api.get(`/projects/${id}`),
-        api.get(`/projects/${id}/tasks`),
-      ]);
-      setProject(projRes.data.project);
-      setUserRole(projRes.data.userRole);
-      setTasks(tasksRes.data);
-    } catch {
-      toast.error('Failed to load project');
+      const projSnap = await getDoc(doc(db, 'projects', id));
+      if (!projSnap.exists()) throw new Error('Project not found');
+      
+      const projData = { _id: projSnap.id, ...projSnap.data() };
+      setProject(projData);
+      
+      let role = 'Member';
+      if (projData.owner === user.uid) role = 'Admin';
+      else {
+        const member = projData.members?.find(m => m.user === user.uid);
+        if (member) role = member.role;
+      }
+      setUserRole(role);
+
+      const q = query(collection(db, 'tasks'), where('projectId', '==', id));
+      const tasksSnap = await getDocs(q);
+      const t = [];
+      tasksSnap.forEach(doc => t.push({ _id: doc.id, ...doc.data() }));
+      setTasks(t);
+    } catch (err) {
+      toast.error(err.message || 'Failed to load project');
       navigate('/projects');
     } finally {
       setLoading(false);
     }
-  }, [id, navigate]);
+  }, [id, navigate, user]);
 
   useEffect(() => {
-    Promise.resolve().then(() => fetchData());
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    fetchData();
   }, [fetchData]);
 
   const handleSaveTask = (savedTask, isNew) => {
@@ -383,21 +415,21 @@ export default function ProjectPage() {
   const handleDeleteTask = async (taskId) => {
     if (!window.confirm('Delete this task?')) return;
     try {
-      await api.delete(`/tasks/${taskId}`);
+      await deleteDoc(doc(db, 'tasks', taskId));
       setTasks((t) => t.filter((task) => task._id !== taskId));
       toast.success('Task deleted');
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to delete task');
+      toast.error(err.message || 'Failed to delete task');
     }
   };
 
   const handleStatusChange = async (taskId, newStatus) => {
     try {
-      const res = await api.put(`/tasks/${taskId}`, { status: newStatus });
-      setTasks((t) => t.map((task) => task._id === taskId ? res.data : task));
+      await updateDoc(doc(db, 'tasks', taskId), { status: newStatus, updatedAt: serverTimestamp() });
+      setTasks((t) => t.map((task) => task._id === taskId ? { ...task, status: newStatus } : task));
       toast.success(`Moved to ${STATUS_LABELS[newStatus]}`);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to update status');
+      toast.error(err.message || 'Failed to update status');
     }
   };
 
@@ -416,7 +448,6 @@ export default function ProjectPage() {
 
   return (
     <div className="page-container">
-      {/* Header */}
       <div className="flex items-start justify-between gap-4 mb-6 flex-wrap">
         <div>
           <button onClick={() => navigate('/projects')} className="flex items-center gap-1 text-slate-500 hover:text-slate-300 text-sm mb-2 transition-colors">
@@ -448,11 +479,9 @@ export default function ProjectPage() {
         </div>
       </div>
 
-      {/* Kanban board */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {STATUSES.map((status) => (
           <div key={status} className={`kanban-column border ${COLUMN_COLORS[status]}`}>
-            {/* Column header */}
             <div className={`flex items-center justify-between px-3 py-2 rounded-xl mb-1 ${COLUMN_HEADER_COLORS[status]}`}>
               <span className="font-semibold text-sm">{STATUS_LABELS[status]}</span>
               <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-black/20">
@@ -460,7 +489,6 @@ export default function ProjectPage() {
               </span>
             </div>
 
-            {/* Tasks */}
             {tasksByStatus[status].length === 0 ? (
               <div className="flex-1 flex items-center justify-center py-10">
                 <p className="text-xs text-slate-600 text-center">No tasks here</p>
@@ -480,7 +508,6 @@ export default function ProjectPage() {
               </div>
             )}
 
-            {/* Add task quick button */}
             {userRole === 'Admin' && (
               <button
                 onClick={() => { setEditingTask(null); setShowTaskModal(true); }}
@@ -493,7 +520,6 @@ export default function ProjectPage() {
         ))}
       </div>
 
-      {/* Modals */}
       {showTaskModal && (
         <TaskModal
           task={editingTask}

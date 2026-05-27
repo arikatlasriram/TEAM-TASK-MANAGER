@@ -1,7 +1,9 @@
 import { useState, useRef, useEffect } from 'react';
 import { MessageSquare, X, Send, Loader2, Sparkles } from 'lucide-react';
-import api from '../services/api';
 import ReactMarkdown from 'react-markdown';
+
+const GEMINI_API_KEY = 'AIzaSyArdtdNkPfH8Zc21Ohhrl0fr2d87LWarU0';
+const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
 
 export default function AIChatbox() {
   const [isOpen, setIsOpen] = useState(false);
@@ -30,17 +32,32 @@ export default function AIChatbox() {
     setIsLoading(true);
 
     try {
-      const response = await api.post('/ai/chat', { message: userMessage.text });
-      const botMessage = { id: Date.now() + 1, text: response.data.reply, isBot: true };
-      setMessages(prev => [...prev, botMessage]);
+      const history = messages.map(m => ({
+        role: m.isBot ? 'model' : 'user',
+        parts: [{ text: m.text }]
+      }));
+
+      const res = await fetch(GEMINI_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            ...history,
+            { role: 'user', parts: [{ text: userMessage.text }] }
+          ]
+        })
+      });
+
+      const data = await res.json();
+      const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'Sorry, no response from Gemini.';
+      setMessages(prev => [...prev, { id: Date.now() + 1, text: reply, isBot: true }]);
     } catch (error) {
-      console.error('Failed to send message:', error);
-      const errorMessage = { 
-        id: Date.now() + 1, 
-        text: 'Sorry, I am having trouble connecting to the server right now.', 
-        isBot: true 
-      };
-      setMessages(prev => [...prev, errorMessage]);
+      console.error('Gemini API error:', error);
+      setMessages(prev => [...prev, {
+        id: Date.now() + 1,
+        text: 'Sorry, I am having trouble connecting to Gemini right now.',
+        isBot: true
+      }]);
     } finally {
       setIsLoading(false);
     }
@@ -48,13 +65,11 @@ export default function AIChatbox() {
 
   return (
     <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end">
-      {/* Chat Window */}
       {isOpen && (
         <div 
           className="mb-4 w-80 sm:w-96 glass-card overflow-hidden flex flex-col shadow-2xl shadow-brand-500/20 animate-slide-up origin-bottom-right"
           style={{ height: '500px', maxHeight: 'calc(100vh - 120px)' }}
         >
-          {/* Header */}
           <div className="bg-gradient-to-r from-brand-600 to-purple-600 p-4 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center">
@@ -73,7 +88,6 @@ export default function AIChatbox() {
             </button>
           </div>
 
-          {/* Messages */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-surface-900/50">
             {messages.map((msg) => (
               <div 
@@ -109,7 +123,6 @@ export default function AIChatbox() {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Input Area */}
           <div className="p-4 bg-surface-800/80 border-t border-slate-700/50">
             <form onSubmit={handleSubmit} className="relative flex items-center">
               <input
@@ -131,7 +144,6 @@ export default function AIChatbox() {
         </div>
       )}
 
-      {/* Floating Button */}
       <button
         onClick={() => setIsOpen(!isOpen)}
         className={`w-14 h-14 rounded-full flex items-center justify-center shadow-xl transition-all duration-300 hover:scale-105 ${
@@ -145,3 +157,4 @@ export default function AIChatbox() {
     </div>
   );
 }
+

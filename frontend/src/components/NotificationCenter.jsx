@@ -11,20 +11,26 @@ export default function NotificationCenter() {
   const [loading, setLoading] = useState(false);
   const dropdownRef = useRef(null);
 
-  const fetchNotifications = async () => {
-    try {
-      const res = await api.get('/notifications');
-      setNotifications(res.data);
-      setUnreadCount(res.data.filter(n => !n.read).length);
-    } catch (err) {
-      console.error('Failed to fetch notifications');
-    }
-  };
-
   useEffect(() => {
-    fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000); // Polling every 30s
-    return () => clearInterval(interval);
+    let mounted = true;
+    const loadNotifications = async () => {
+      try {
+        const res = await api.get('/notifications');
+        if (mounted) {
+          setNotifications(res.data);
+          setUnreadCount(res.data.filter(n => !n.read).length);
+        }
+      } catch (error) {
+        console.error('Failed to fetch notifications', error);
+      }
+    };
+    
+    loadNotifications();
+    const interval = setInterval(loadNotifications, 30000); // Polling every 30s
+    return () => {
+      mounted = false;
+      clearInterval(interval);
+    };
   }, []);
 
   useEffect(() => {
@@ -42,7 +48,8 @@ export default function NotificationCenter() {
       await api.patch(`/notifications/${id}/read`);
       setNotifications(prev => prev.map(n => n._id === id ? { ...n, read: true } : n));
       setUnreadCount(prev => Math.max(0, prev - 1));
-    } catch (err) {
+    } catch (error) {
+      console.error(error);
       toast.error('Failed to update notification');
     }
   };
@@ -54,7 +61,8 @@ export default function NotificationCenter() {
       setNotifications([]);
       setUnreadCount(0);
       toast.success('All notifications cleared');
-    } catch (err) {
+    } catch (error) {
+      console.error(error);
       toast.error('Failed to clear notifications');
     } finally {
       setLoading(false);

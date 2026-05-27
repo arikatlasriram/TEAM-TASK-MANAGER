@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../services/api';
 import toast from 'react-hot-toast';
+import { db } from '../firebase';
+import { collection, getDocs, addDoc, deleteDoc, doc, serverTimestamp, query } from 'firebase/firestore';
 import {
   FolderKanban, Plus, Users, Calendar, Loader2,
   Trash2, X, ChevronRight
@@ -12,17 +13,34 @@ import { useAuth } from '../hooks/useAuth';
 function CreateProjectModal({ onClose, onCreate }) {
   const [form, setForm] = useState({ name: '', description: '' });
   const [loading, setLoading] = useState(false);
+  const { user } = useAuth();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await api.post('/projects', form);
-      onCreate(res.data);
+      const docRef = await addDoc(collection(db, 'projects'), {
+        name: form.name,
+        description: form.description,
+        createdAt: serverTimestamp(),
+        members: [{ user: user.uid, role: 'Admin' }],
+        owner: user.uid
+      });
+      
+      const newProject = {
+        _id: docRef.id,
+        name: form.name,
+        description: form.description,
+        createdAt: new Date().toISOString(),
+        members: [{ user: user.uid, role: 'Admin' }],
+        owner: user.uid
+      };
+      
+      onCreate(newProject);
       toast.success('Project created!');
       onClose();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to create project');
+      toast.error(err.message || 'Failed to create project');
     } finally {
       setLoading(false);
     }
@@ -77,27 +95,42 @@ export default function ProjectsPage() {
   const [showCreate, setShowCreate] = useState(false);
 
   useEffect(() => {
-    api.get('/projects')
-      .then((res) => setProjects(res.data))
-      .catch(() => toast.error('Failed to load projects'))
-      .finally(() => setLoading(false));
-  }, []);
+    const fetchProjects = async () => {
+      try {
+        const q = query(collection(db, 'projects'));
+        const querySnapshot = await getDocs(q);
+        const projs = [];
+        querySnapshot.forEach((doc) => {
+          projs.push({ _id: doc.id, ...doc.data() });
+        });
+        const userProjects = projs.filter(p => p.owner === user.uid || p.members?.some(m => m.user === user.uid));
+        setProjects(userProjects);
+      } catch (error) {
+        console.error(error);
+        toast.error('Failed to load projects');
+      } finally {
+        setLoading(false);
+      }
+    };
+    if (user) fetchProjects();
+  }, [user]);
 
   const handleDelete = async (projectId, e) => {
     e.preventDefault();
     e.stopPropagation();
     if (!window.confirm('Delete this project and all its tasks? This cannot be undone.')) return;
     try {
-      await api.delete(`/projects/${projectId}`);
+      await deleteDoc(doc(db, 'projects', projectId));
       setProjects((p) => p.filter((proj) => proj._id !== projectId));
       toast.success('Project deleted');
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to delete project');
+      toast.error(err.message || 'Failed to delete project');
     }
   };
 
   const getUserRole = (project) => {
-    const member = project.members?.find((m) => m.user._id === user._id || m.user === user._id);
+    if (project.owner === user.uid) return 'Admin';
+    const member = project.members?.find((m) => m.user === user.uid);
     return member?.role || 'Member';
   };
 
@@ -146,7 +179,6 @@ export default function ProjectsPage() {
                 to={`/projects/${project._id}`}
                 className="glass-card-hover p-6 flex flex-col gap-4 group block"
               >
-                {/* Header */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 bg-gradient-to-br from-brand-500 to-purple-500 rounded-xl flex items-center justify-center shrink-0 shadow-lg shadow-brand-500/20">
@@ -170,12 +202,10 @@ export default function ProjectsPage() {
                   )}
                 </div>
 
-                {/* Description */}
                 <p className="text-sm text-slate-400 line-clamp-2 flex-1">
                   {project.description || 'No description provided'}
                 </p>
 
-                {/* Footer */}
                 <div className="flex items-center justify-between text-xs text-slate-500 border-t border-slate-700/50 pt-3">
                   <div className="flex items-center gap-1.5">
                     <Users className="w-3.5 h-3.5" />
@@ -183,7 +213,7 @@ export default function ProjectsPage() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5" />
-                    <span>{format(new Date(project.createdAt), 'MMM d, yyyy')}</span>
+                    <span>{project.createdAt?.seconds ? format(new Date(project.createdAt.seconds * 1000), 'MMM d, yyyy') : format(new Date(), 'MMM d, yyyy')}</span>
                   </div>
                   <ChevronRight className="w-4 h-4 text-brand-400 opacity-0 group-hover:opacity-100 transition-all -translate-x-1 group-hover:translate-x-0" />
                 </div>

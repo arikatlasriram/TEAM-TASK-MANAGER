@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import api from '../services/api';
 import { useAuth } from '../hooks/useAuth';
-import { format, formatDistanceToNow } from 'date-fns';
+import { format, formatDistanceToNow, isPast } from 'date-fns';
+import { db } from '../firebase';
+import { collection, query, getDocs, where, orderBy, limit } from 'firebase/firestore';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie, Legend
 } from 'recharts';
@@ -37,18 +38,73 @@ export default function DashboardPage() {
   const [recentNotifications, setRecentNotifications] = useState([]);
 
   useEffect(() => {
-    // Fetch stats and notifications simultaneously
-    Promise.all([
-      api.get('/dashboard'),
-      api.get('/notifications')
-    ])
-      .then(([statsRes, notifRes]) => {
-        setStats(statsRes.data);
-        setRecentNotifications(notifRes.data.slice(0, 5)); // Get top 5 notifications
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
+    if (!user) return;
+    
+    const fetchData = async () => {
+      try {
+        const projsQuery = query(collection(db, 'projects'));
+        const projsSnap = await getDocs(projsQuery);
+        const myProjIds = [];
+        projsSnap.forEach(doc => {
+          const p = doc.data();
+          if (p.owner === user.uid || p.members?.some(m => m.user === user.uid)) {
+            myProjIds.push(doc.id);
+          }
+        });
+
+        let allTasks = [];
+        if (myProjIds.length > 0) {
+          const tasksQuery = query(collection(db, 'tasks'), where('projectId', 'in', myProjIds.slice(0, 30)));
+          const tasksSnap = await getDocs(tasksQuery);
+          tasksSnap.forEach(doc => allTasks.push({ _id: doc.id, ...doc.data() }));
+        }
+
+        const calculatedStats = {
+          totalTasks: allTasks.length,
+          byStatus: { Todo: 0, InProgress: 0, Done: 0 },
+          byPriority: { Low: 0, Medium: 0, High: 0 },
+          overdueTasks: 0,
+          tasksPerUserMap: {},
+          overdueTaskList: []
+        };
+
+        allTasks.forEach(t => {
+          if (calculatedStats.byStatus[t.status] !== undefined) calculatedStats.byStatus[t.status]++;
+          if (calculatedStats.byPriority[t.priority] !== undefined) calculatedStats.byPriority[t.priority]++;
+          
+          if (t.dueDate && t.status !== 'Done' && isPast(new Date(t.dueDate))) {
+            calculatedStats.overdueTasks++;
+            calculatedStats.overdueTaskList.push(t);
+          }
+
+          if (t.assignedTo && t.assignedToName) {
+            if (!calculatedStats.tasksPerUserMap[t.assignedTo]) {
+              calculatedStats.tasksPerUserMap[t.assignedTo] = { user: { _id: t.assignedTo, name: t.assignedToName }, count: 0 };
+            }
+            calculatedStats.tasksPerUserMap[t.assignedTo].count++;
+          }
+        });
+
+        calculatedStats.tasksPerUser = Object.values(calculatedStats.tasksPerUserMap).sort((a, b) => b.count - a.count);
+        calculatedStats.overdueTaskList.sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
+
+        setStats(calculatedStats);
+
+        const notifsQuery = query(collection(db, 'notifications'), where('userId', '==', user.uid), orderBy('createdAt', 'desc'), limit(5));
+        const notifsSnap = await getDocs(notifsQuery);
+        const notifs = [];
+        notifsSnap.forEach(doc => notifs.push({ _id: doc.id, ...doc.data() }));
+        setRecentNotifications(notifs);
+
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchData();
+  }, [user]);
 
   const statusData = stats
     ? Object.entries(stats.byStatus).map(([name, value]) => ({ name, value }))
@@ -64,7 +120,6 @@ export default function DashboardPage() {
 
   return (
     <div className="page-container">
-      {/* Header */}
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-white">
           Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'},{' '}
@@ -77,7 +132,6 @@ export default function DashboardPage() {
         </p>
       </div>
 
-      {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <StatCard
           icon={TrendingUp}
@@ -114,7 +168,6 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        {/* Status Chart */}
         <div className="glass-card p-6">
           <h2 className="text-base font-semibold text-slate-200 mb-4 flex items-center gap-2">
             <div className="w-1 h-5 bg-brand-500 rounded-full" />
@@ -143,7 +196,6 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* Priority Pie */}
         <div className="glass-card p-6">
           <h2 className="text-base font-semibold text-slate-200 mb-4 flex items-center gap-2">
             <div className="w-1 h-5 bg-purple-500 rounded-full" />
@@ -182,7 +234,6 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Tasks per User */}
         <div className="glass-card p-6">
           <h2 className="text-base font-semibold text-slate-200 mb-4 flex items-center gap-2">
             <Users className="w-4 h-4 text-cyan-400" />
@@ -225,7 +276,6 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* Overdue Tasks */}
         <div className="glass-card p-6">
           <h2 className="text-base font-semibold text-slate-200 mb-4 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-red-400" />
@@ -242,7 +292,7 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="space-y-2">
-              {stats.overdueTaskList.map((task) => (
+              {stats.overdueTaskList.slice(0,5).map((task) => (
                 <div key={task._id} className="flex items-start gap-3 p-3 bg-red-500/5 border border-red-500/20 rounded-xl">
                   <Calendar className="w-4 h-4 text-red-400 mt-0.5 shrink-0" />
                   <div className="flex-1 min-w-0">
@@ -259,7 +309,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Notifications & Quick Links */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
         <div className="lg:col-span-2 glass-card p-6 flex flex-col justify-center">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -279,7 +328,6 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Recent Notifications */}
         <div className="glass-card p-6">
           <h2 className="text-base font-semibold text-slate-200 mb-4 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-brand-400" />
@@ -299,7 +347,7 @@ export default function DashboardPage() {
                     {n.message}
                   </p>
                   <p className="text-[10px] text-slate-500 mt-1">
-                    {formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}
+                    {n.createdAt && formatDistanceToNow(new Date(n.createdAt?.seconds ? n.createdAt.seconds * 1000 : n.createdAt), { addSuffix: true })}
                   </p>
                 </div>
               ))}
